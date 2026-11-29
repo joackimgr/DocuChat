@@ -165,7 +165,7 @@ public/
 
 - Postgres runs from `docker-compose.yml` (image `pgvector/pgvector:pg17`) with a named volume `pgdata`. Ollama stays on the host; it is not part of Compose.
 - `docker compose up -d` starts only the database, which is what `pnpm dev` expects. `docker compose --profile app up -d --build` also builds and runs the app on port 3000.
-- The Ollama address comes from `OLLAMA_BASE_URL` (host root, no `/api`) in `lib/ollama.ts`. Unset means `http://localhost:11434`; compose sets `http://host.docker.internal:11434` and adds `host-gateway` for Linux.
+- The Ollama address comes from `OLLAMA_BASE_URL` (host root, no `/api`) in `lib/ollama.ts`. Unset means `http://localhost:11434`. Compose deliberately uses a separate `OLLAMA_BASE_URL_CONTAINER` (default `http://host.docker.internal:11434`) plus `host-gateway`: sharing one variable broke the container as soon as `.env` set localhost for host development.
 - The Docker image uses Next's `standalone` output. Migrations are not shipped in it, so `drizzle-kit migrate` still runs from the host against the published port.
 - `.env` supplies `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, and `DATABASE_URL`. Compose and Next both read it; `drizzle.config.ts` loads it through `dotenv/config`.
 - `.env` is gitignored (`.gitignore` has `.env*` plus `!.env.example`); `.env.example` is committed as `KEY = value` placeholders. Copy it and remove the spaces around `=` — Compose's `env_file` parser is not forgiving there.

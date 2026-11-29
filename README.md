@@ -76,6 +76,15 @@ docker compose --profile app up -d --build
 
 The app is built from `Dockerfile` (Next.js standalone output, ~300 MB image) and served on port 3000. Compose points it at the database by service name and at Ollama through `host.docker.internal`, so **Ollama must still run on the host** — a container cannot reach yours otherwise.
 
+Two variables, because the same name means different things in each context:
+
+| Variable | Used by | Default |
+|---|---|---|
+| `OLLAMA_BASE_URL` | `pnpm dev` on your machine | `http://localhost:11434` |
+| `OLLAMA_BASE_URL_CONTAINER` | the `app` container | `http://host.docker.internal:11434` |
+
+Setting `OLLAMA_BASE_URL=http://localhost:11434` in `.env` for local development is normal — it must **not** be reused by the container, which is why the container reads its own variable.
+
 Migrations are not bundled in the runtime image, which is why the migrate step stays on the host. If that bothers you, the fix is a one-shot `migrate` service in compose.
 
 ### Environment
