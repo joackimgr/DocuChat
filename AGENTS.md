@@ -85,6 +85,7 @@ Versions below are declared in `package.json`; consult the lockfile for resolved
 | Answer rendering | `react-markdown` ^10, `remark-gfm` (lists, tables, emphasis) |
 | Database | Postgres 17 with pgvector (`pgvector/pgvector:pg17`), `drizzle-orm` ^0.45, `drizzle-kit` ^0.31, `pg` ^8 |
 | Config | `dotenv` (loaded by `drizzle.config.ts`); one `.env` shared by Compose and Next |
+| Containers | `Dockerfile` (multi-stage, Next standalone), `app` service behind the `app` compose profile |
 | Installed but unused | `@react-pdf/renderer` (generates PDFs; not the preview implementation), `motion` |
 
 ## Commands
@@ -163,6 +164,9 @@ public/
 ## Database and migrations
 
 - Postgres runs from `docker-compose.yml` (image `pgvector/pgvector:pg17`) with a named volume `pgdata`. Ollama stays on the host; it is not part of Compose.
+- `docker compose up -d` starts only the database, which is what `pnpm dev` expects. `docker compose --profile app up -d --build` also builds and runs the app on port 3000.
+- The Ollama address comes from `OLLAMA_BASE_URL` (host root, no `/api`) in `lib/ollama.ts`. Unset means `http://localhost:11434`. Compose deliberately uses a separate `OLLAMA_BASE_URL_CONTAINER` (default `http://host.docker.internal:11434`) plus `host-gateway`: sharing one variable broke the container as soon as `.env` set localhost for host development.
+- The Docker image uses Next's `standalone` output. Migrations are not shipped in it, so `drizzle-kit migrate` still runs from the host against the published port.
 - `.env` supplies `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, and `DATABASE_URL`. Compose and Next both read it; `drizzle.config.ts` loads it through `dotenv/config`.
 - `.env` is gitignored (`.gitignore` has `.env*` plus `!.env.example`); `.env.example` is committed as `KEY = value` placeholders. Copy it and remove the spaces around `=` — Compose's `env_file` parser is not forgiving there.
 - `create extension vector` is a one-time step per database. The image ships the files; it does not enable the extension.

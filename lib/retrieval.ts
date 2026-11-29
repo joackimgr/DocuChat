@@ -1,5 +1,5 @@
 import { embed } from 'ai'
-import { ollama } from 'ollama-ai-provider-v2'
+import { ollama } from '@/lib/ollama'
 import { cosineDistance, eq, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { chunksTable } from '@/lib/db/schema'

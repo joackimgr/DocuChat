@@ -1,5 +1,5 @@
 import { convertToModelMessages, streamText, type UIMessage } from 'ai'
-import { ollama } from 'ollama-ai-provider-v2'
+import { ollama } from '@/lib/ollama'
 import { findRelevantChunks } from '@/lib/retrieval'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
