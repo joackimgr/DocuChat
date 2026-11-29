@@ -1,0 +1,11 @@
+import { createOllama } from 'ollama-ai-provider-v2'
+
+/**
+ * Host root of the Ollama server, without the /api suffix.
+ * Defaults to a local install; in Docker set it to http://host.docker.internal:11434
+ */
+export const OLLAMA_HOST = (process.env.OLLAMA_BASE_URL ?? 'http://localhost:11434').replace(/\/+$/, '')
+
+export const OLLAMA_API = `${OLLAMA_HOST}/api`
+
+export const ollama = createOllama({ baseURL: OLLAMA_API })

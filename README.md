@@ -63,6 +63,21 @@ pnpm dev
 
 Open <http://localhost:3000>.
 
+### Run the app itself in Docker
+
+```bash
+docker compose up -d db
+
+docker compose exec db psql -U docuchat -d docuchat -c 'create extension if not exists vector'
+pnpm exec drizzle-kit migrate   # runs on the host, writes to the published db port
+
+docker compose --profile app up -d --build
+```
+
+The app is built from `Dockerfile` (Next.js standalone output, ~300 MB image) and served on port 3000. Compose points it at the database by service name and at Ollama through `host.docker.internal`, so **Ollama must still run on the host** — a container cannot reach yours otherwise.
+
+Migrations are not bundled in the runtime image, which is why the migrate step stays on the host. If that bothers you, the fix is a one-shot `migrate` service in compose.
+
 ### Environment
 
 `.env` is shared by Compose and the app:
