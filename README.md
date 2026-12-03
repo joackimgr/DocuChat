@@ -2,6 +2,18 @@
 
 Ask questions about a PDF and get answers that show the page they came from. Everything runs on your machine: the app, the database, and the models.
 
+![Uploading the European Convention on Human Rights and asking how long judges are elected for; the answer cites page 10](docs/demo-en.gif)
+
+**Measured, not guessed:** on 30 test questions in English and Greek, search ranks the page that answers the question first 83% of the time, and includes it in the top 5 in 93% of cases. Method and results: [`eval/RESULTS.md`](eval/RESULTS.md).
+
+### Works in Greek too
+
+The same question asked about the Greek text of the Convention ("For how many years are judges elected?"). The answer, "nine years, not re-eligible", cites page 11.
+
+![The same question in Greek about the Greek text of the Convention; the answer cites page 11](docs/demo-el.gif)
+
+## Overview
+
 DocuChat extracts a document's text in the browser, splits it into overlapping chunks, embeds each chunk with `bge-m3` through [Ollama](https://ollama.com), and stores the vectors in Postgres with [pgvector](https://github.com/pgvector/pgvector). A question is embedded the same way, the five closest chunks are retrieved, and a local chat model answers from those excerpts only — citing pages as it goes.
 
 No cloud provider, no API keys, no data leaving the machine.
