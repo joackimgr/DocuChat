@@ -9,8 +9,8 @@ export type PdfChunk = {
   text: string
 }
 
-export const CHUNK_SIZE = 500
-export const CHUNK_OVERLAP = 100
+export const CHUNK_SIZE = 200
+export const CHUNK_OVERLAP = 40
 
 type TextItem = { str: string; hasEOL: boolean }
 
