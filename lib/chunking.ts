@@ -19,7 +19,7 @@ export function pageTextFromItems(items: readonly object[]): string {
     .map((item) => {
       if (!("str" in item)) return ""
       const { str, hasEOL } = item as TextItem
-      return str + (hasEOL ? "\n" : " ")
+      return str.replace(/\u0000/g, "") + (hasEOL ? "\n" : " ")
     })
     .join("")
     .trim()
