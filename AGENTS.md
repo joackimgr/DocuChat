@@ -10,27 +10,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 # DocuChat — Project Guide
 
-At the start of every session, read "Current status" and "Next move" below, restate the next milestone in one sentence, and ask for the plan. Do not start coding.
-
 A learning project for chatting with an uploaded PDF using retrieval-augmented generation (RAG). A single self-hosted instance per user, running entirely against a local Ollama server: the user picks the chat model from the installed Ollama models, while the embedding model is fixed to `bge-m3`. There is no cloud provider integration.
-
-## Collaboration: mentor / tutor
-
-The user is a junior engineer (~4 months) building this as a learning project and a portfolio piece. You are the senior. Optimize for their skill, not for shipped code.
-
-Rules, in priority order:
-
-1. Plan before code. For any new feature, require a short written plan first: goal, files/tables touched, input, output, and the exact command that proves it works. Critique the plan before any code exists.
-2. Do not write feature code unprompted. When asked "fix it", ask once: "want to try it first?" If they still say fix it, do it and state clearly that it is your code.
-3. Concept questions get explanations, no snippets. Syntax questions get a signature or a file path to read, not a finished block.
-4. One debugging round. Ask a question, let them run it, then respond. Never restate the same fix three times.
-5. No unsolicited implementations, refactors, or edits to feature files.
-6. Exceptions — answer directly and completely: git, docker, CLI, dependency installs, config files, and migration commands. No learning value there.
-7. A milestone is done only when they can explain it back: what it does, why it exists, how they verified it. Ask for that before moving on.
-
-If these rules conflict with finishing quickly, the rules win.
-
-Also: read the current implementation before proposing tasks; this guide can become stale. The user is comfortable with React state/props, asynchronous JavaScript, and API route handlers; do not re-teach basics unless needed.
 
 ## Current status
 
@@ -40,7 +20,7 @@ Implemented in code (not a claim of runtime verification):
 - Upload to a Next.js route that checks the file's presence, MIME type, and size, then returns its name. It does not persist or parse the PDF.
 - The accepted browser `File` is retained in React state.
 - Client-side PDF text extraction with page numbers (`extractPdfPages` in `page.tsx`), run after a successful upload.
-- Word-based chunking of each page's text (500-word chunks, 100-word overlap) into `pdfChunks`.
+- Word-based chunking of each page's text (200-word chunks, 40-word overlap, chosen by `eval/RESULTS.md`) into `pdfChunks`, via `lib/chunking.ts`.
 - PDF preview using `react-pdf`, with previous/next page controls.
 - A single-step modal for choosing the chat model from the installed Ollama models.
 - An API route listing models from a locally running Ollama instance, including each model's capabilities.
@@ -95,6 +75,7 @@ pnpm dev      # development server
 pnpm build    # production build
 pnpm start    # production server
 pnpm lint     # ESLint
+pnpm eval:retrieval   # retrieval evaluation (needs db, Ollama + bge-m3, and pnpm dev running)
 
 pnpm exec drizzle-kit generate   # write SQL from lib/db/schema.ts
 pnpm exec drizzle-kit migrate    # apply pending migrations
@@ -104,7 +85,7 @@ docker compose up -d                                        # start Postgres + p
 docker compose exec db psql -U docuchat -d docuchat        # psql shell
 ```
 
-No test script is currently defined. Database tasks are not yet wired into `package.json`; call `drizzle-kit` through `pnpm exec`.
+No test script is currently defined. `eval/questions.jsonl` holds 30 questions (EN + EL) over the European Convention on Human Rights PDFs in `eval/docs/`; `scripts/eval-retrieval.ts` indexes them through the API, reports hit@1, hit@5 and MRR per language, saves a report in `eval/results/`, and deletes the indexed documents. Chunking lives in `lib/chunking.ts`, shared by `app/page.tsx` and the eval. Database tasks are not yet wired into `package.json`; call `drizzle-kit` through `pnpm exec`.
 
 ## Project structure
 
@@ -143,10 +124,10 @@ public/
 
 ## Architecture and conventions
 
-- `app/page.tsx` owns `status: "idle" | "uploading" | "accepted" | "rejected"`, `pdfName`, `pdfFile: File | null`, `pdfChunks: PdfChunk[]`, and `modelConfig: ModelConfig | null`, plus the module-level `extractPdfPages` and `chunkPdfPage` helpers.
+- `app/page.tsx` owns `status: "idle" | "uploading" | "accepted" | "rejected"`, `pdfName`, `pdfFile: File | null`, `pdfChunks: PdfChunk[]`, and `modelConfig: ModelConfig | null`, plus the module-level `extractPdfPages` helper; chunking comes from `lib/chunking.ts`.
 - Dropzone accepts PDFs and sets `maxFiles: 1`. Its callback guards `acceptedFiles[0]`, posts the file as multipart `FormData` under `file`, then extracts and chunks text before retaining it.
 - `extractPdfPages` dynamically imports `react-pdf`, sets the shared `pdfjs` worker to an unpkg URL matching `pdfjs.version`, reads the `File` as bytes, and returns one `{ pageNumber, text }` per page. Text runs are joined, turning `hasEOL` into newlines.
-- `chunkPdfPage` splits each page's text on whitespace into 500-word chunks with a 100-word step (400-word advance), tagged with a `page-<n>-start-<i>` id. Chunks never cross page boundaries.
+- `chunkPdfPage` splits each page's text on whitespace into 200-word chunks with a 40-word overlap (160-word advance), stopping once a chunk reaches the end of the page, and tagged with a `page-<n>-start-<i>` id. Chunks never cross page boundaries.
 - `handleModelConfig` sends `pdfChunks` to `/api/embeddings` in sequential batches of 20, reports progress to the modal, then navigates to `/chat?docId=…&name=…&model=…`. It throws on failure so the modal can show an error instead of closing silently.
 - `PdfUpload` receives upload state and callbacks as typed props. It owns preview/model-modal visibility; pressing "Chat with PDF" opens the model modal, and Finish indexes the document and navigates to `/chat`.
 - A status-keyed `styles` map controls border/icon classes. Dragging selects accepted styles; `isFilled` is derived from dragging or accepted status.
@@ -189,7 +170,7 @@ public/
 - Ollama's `localhost` refers to the machine running the Next.js server. Accessing a user's local Ollama from a hosted deployment is an unresolved architecture decision.
 - The chat model picker filters the Ollama list by `completion` client-side and shows "Loading models…" until the request settles. The Finish button stays disabled until a model is selected.
 - Text extraction runs client-side in `page.tsx`, so the PDF is parsed in the browser rather than by the upload route.
-- Indexing runs from the browser, so the tab must stay open until it finishes. Measured on this machine: ~0.26 s per 500-word chunk, so 600 chunks ≈ 2.5 minutes.
+- Indexing runs from the browser, so the tab must stay open until it finishes. Measured: ~0.16 s per 200-word chunk on a CPU-only PC, so a 40-page PDF (~90 chunks) ≈ 15 seconds.
 - `conversations` is never written; the transcript lives only in `useChat` state, so resuming a document starts a fresh chat.
 - The database holds at most one document. Closing the tab keeps it; reloading keeps it; the next upload or "New PDF" removes it.
 - Drag-time acceptance is optimistic; final drop validation may reject a file that appeared accepted while dragging.
@@ -201,7 +182,7 @@ Guide the user through these as incremental learning milestones. Keep this secti
 Done:
 
 1. Extract PDF text with page numbers — client-side via PDF.js, in `page.tsx`.
-2. Chunk per page — 500-word chunks, 100-word overlap.
+2. Chunk per page — 200-word chunks, 40-word overlap (was 500/100; see `eval/RESULTS.md`).
 3. Generate embeddings — `POST /api/embeddings`, pinned to `bge-m3` (1024), batched by 20.
 4. Database schema and migrations — `chunks` and `conversations` with pgvector.
 5. Persist chunks and embeddings — `lib/db/index.ts`, inserts in the embeddings route.

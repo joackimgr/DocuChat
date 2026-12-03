@@ -9,7 +9,7 @@ No cloud provider, no API keys, no data leaving the machine.
 ## How it works
 
 ```
-indexing        PDF → text per page → 500-word chunks → bge-m3 → chunks table
+indexing        PDF → text per page → 200-word chunks → bge-m3 → chunks table
 question        question → bge-m3 → 5 nearest chunks → prompt with pages → streamed answer
 ```
 
@@ -123,7 +123,7 @@ Nothing accumulates, and there is no cleanup job to run.
 
 - **Single user.** There is no authentication. Run it on your own machine; do not expose it.
 - **One embedding model per database.** The column is `vector(1024)`. Changing the embedding model means dropping the index, altering the column, and re-indexing every document.
-- **Indexing happens in the browser.** Keep the tab open until it finishes. Measured roughly 0.26 s per 500-word chunk, so 600 chunks is about two and a half minutes.
+- **Indexing happens in the browser.** Keep the tab open until it finishes. Measured on a CPU-only PC: about 0.16 s per 200-word chunk, so a 40-page PDF (~90 chunks) takes about 15 seconds.
 - **The transcript is not persisted.** The `conversations` table exists but is not written yet. Reloading or resuming a document gives you the PDF back, not the previous questions.
 - **Similarity scores are not calibrated.** `1 - cosine distance` on `bge-m3` topped out near 0.49 on a real Greek document; a 0.5 cutoff would return nothing. There is no cutoff today.
 - **Text extraction is best-effort.** Some PDFs produce odd spacing, especially Greek, which slightly hurts retrieval quality.

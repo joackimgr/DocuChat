@@ -5,16 +5,7 @@ import { useRouter } from "next/navigation";
 import { useDropzone } from "react-dropzone";
 import PdfUpload from './PdfUpload'
 import { type ModelConfig, type ProgressHandler } from "./ModelModal";
-type ExtractedPage = {
-  pageNumber: number
-  text: string
-}
-
-type PdfChunk = {
-  id: string
-  pageNumber: number
-  text: string
-}
+import { chunkPdfPage, pageTextFromItems, type ExtractedPage, type PdfChunk } from "@/lib/chunking";
 
 async function extractPdfPages(
   file: File
@@ -33,13 +24,7 @@ async function extractPdfPages(
   for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
     const curPage = await pdf.getPage(pageNumber)
     const curContent = await curPage.getTextContent()
-    const pageText = curContent.items.map((item) => {
-      if (!("str" in item)) return ""
-
-      return item.str + (item.hasEOL ? "\n" : " ")
-    })
-    .join("")
-    .trim()
+    const pageText = pageTextFromItems(curContent.items)
 
     extractedPages.push({
       pageNumber,
@@ -47,27 +32,6 @@ async function extractPdfPages(
     })
   }
   return extractedPages
-}
-
-function chunkPdfPage(pages: ExtractedPage[]): PdfChunk[] {
-  const chunks: PdfChunk[] = []
-  const chunkSize = 500
-  const overlap = 100
-  const stepSize = chunkSize - overlap
-  for (const page of pages) {
-    const words = page.text.split(/\s+/)
-    for (let start = 0; start < words.length; start += stepSize) {
-      const chunkWords = words.slice(start, start + chunkSize)
-      const chunkText = chunkWords.join(' ')
-      const chunk: PdfChunk = {
-        id: `page-${page.pageNumber}-start-${start}`,
-        pageNumber: page.pageNumber,
-        text: chunkText,
-      }
-      chunks.push(chunk)
-    }
-  }
-  return chunks
 }
 
 export default function Home() {
