@@ -1,13 +1,41 @@
-import { convertToModelMessages, streamText, type UIMessage } from 'ai'
-import { ollama } from '@/lib/ollama'
+import { convertToModelMessages, isStepCount, streamText, type UIMessage } from 'ai'
+import { modelSupportsTools, ollama } from '@/lib/ollama'
 import { findRelevantChunks } from '@/lib/retrieval'
+import { createSearchTool } from '@/lib/search-tool'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+const MAX_STEPS = 4
+
+const OLLAMA_OPTIONS = { ollama: { options: { num_ctx: 8192 } } }
+
+const ANSWER_RULES = `- Use only the excerpts you were given. Do not use outside knowledge.
+- If the excerpts do not contain the answer, say so plainly.
+- Cite the page for every claim, like (page 3).
+- Answer in the same language as the question.
+- Be brief: 2-4 sentences unless the question asks for detail.`
+
+const AGENT_PROMPT = `You answer questions about one document. You can search it with the searchDocument tool.
+Rules:
+- Always call searchDocument before answering anything about the document. Never answer from memory.
+- Write each query as a complete, standalone question or phrase. Turn follow-ups into full queries using the conversation, e.g. "and how long?" after a question about detention becomes "maximum length of detention before trial".
+- If the results do not answer the question, search again with different words. A question that compares two topics needs one search per topic.
+- Only cite pages that appeared in your search results.
+${ANSWER_RULES}`
 
 type ChatBody = {
     messages: UIMessage[]
     docId: string
     model: string
+}
+
+function textOnly(messages: UIMessage[]): UIMessage[] {
+    return messages
+        .map((message) => ({
+            ...message,
+            parts: message.parts.filter((part) => part.type === 'text'),
+        }))
+        .filter((message) => message.parts.length > 0)
 }
 
 export async function POST(request: Request) {
@@ -51,6 +79,21 @@ export async function POST(request: Request) {
             )
         }
 
+        if (await modelSupportsTools(model)) {
+            const result = streamText({
+                model: ollama.chat(model),
+                system: AGENT_PROMPT,
+                messages: await convertToModelMessages(textOnly(messages)),
+                providerOptions: OLLAMA_OPTIONS,
+                tools: { searchDocument: createSearchTool(docId) },
+                stopWhen: isStepCount(MAX_STEPS),
+                prepareStep: ({ stepNumber }) =>
+                    stepNumber === MAX_STEPS - 1 ? { activeTools: [] } : undefined,
+            })
+
+            return result.toUIMessageStreamResponse()
+        }
+
         const chunks = await findRelevantChunks(question, docId)
 
         if (chunks.length === 0) {
@@ -68,16 +111,13 @@ export async function POST(request: Request) {
             model: ollama.chat(model),
             system: `You answer questions about one document.
 Rules:
-- Use only the excerpts provided. Do not use outside knowledge.
-- If the excerpts do not contain the answer, say so plainly.
-- Cite the page for every claim, like (page 3).
-- Answer in the same language as the question.
-- Be brief: 2-4 sentences unless the question asks for detail.
+${ANSWER_RULES}
 
 Excerpts:
 
 ${excerpts}`,
-            messages: await convertToModelMessages(messages),
+            messages: await convertToModelMessages(textOnly(messages)),
+            providerOptions: OLLAMA_OPTIONS,
         })
 
         return result.toUIMessageStreamResponse()
