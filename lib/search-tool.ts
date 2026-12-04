@@ -11,7 +11,7 @@ export function createSearchTool(docId: string) {
                 .string()
                 .min(1)
                 .describe(
-                    'A complete, standalone search query in the language of the document. Rewrite follow-up questions so they make sense on their own.'
+                    'A complete, standalone search query, in the language of the question. Rewrite follow-up questions so they make sense on their own.'
                 ),
         }),
         execute: async ({ query }) => {

@@ -16,6 +16,7 @@ export async function modelSupportsTools(model: string): Promise<boolean> {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ model }),
+            signal: AbortSignal.timeout(5000),
         })
         if (!response.ok) return false
         const details = (await response.json()) as { capabilities?: string[] }
