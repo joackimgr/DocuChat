@@ -17,7 +17,8 @@ type ChatPanelProps = {
 function textOf(message: { parts: Array<{ type: string; text?: string }> }) {
     return message.parts
         .filter((part) => part.type === 'text')
-        .map((part) => part.text ?? '')
+        .map((part) => (part.text ?? '').trim())
+        .filter((text) => text !== '')
         .join('\n\n')
 }
 
