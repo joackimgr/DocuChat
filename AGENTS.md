@@ -26,7 +26,7 @@ Implemented in code (not a claim of runtime verification):
 - An API route listing models from a locally running Ollama instance, including each model's capabilities.
 - Indexing through `POST /api/embeddings`: takes `{ docId, docName, chunks }`, embeds with `bge-m3` (1024 dims) and inserts one row per chunk with its page number. Batched 20 chunks per request.
 - Retrieval in `lib/retrieval.ts` (`findRelevantChunks`), exposed as `POST /api/search`.
-- Answering in `POST /api/chat`: retrieves 5 chunks, builds a system prompt with page-tagged excerpts, streams with the chosen Ollama model through `useChat`.
+- Answering in `POST /api/chat`: models with Ollama's `tools` capability get a `searchDocument` tool (`lib/search-tool.ts`) and up to 4 steps, the last one without tools; other models get one search with 5 page-tagged excerpts in the system prompt. Streams through `useChat`.
 - A dedicated `/chat` page with a transcript, a typing indicator, send/stop controls, Markdown rendering of answers, and a model switcher ("Answering with …") that changes the chat model per question.
 - Document lifecycle: `POST /api/documents` deletes one document (`docId`) or every other one (`keepDocId`); `GET /api/documents` lists what is stored. Indexing keeps only the new document, "New PDF" deletes the current one, and the home page offers to resume a stored document.
 - A Postgres 17 + pgvector database defined with Drizzle: `chunks` (text, page, 1024-dim embedding, HNSW index) and `conversations` (empty, unused).
@@ -114,6 +114,8 @@ db/
 lib/
   utils.ts                   # class-name utility
   retrieval.ts               # findRelevantChunks: embed question, order by cosine distance
+  search-tool.ts             # createSearchTool(docId): the searchDocument tool for /api/chat
+  ollama.ts                  # Ollama provider, OLLAMA_API, modelSupportsTools
   db/index.ts                # Drizzle client, cached on globalThis
   db/schema.ts               # Drizzle tables: chunks, conversations
 docker-compose.yml           # Postgres + pgvector for local/self-hosted use
@@ -133,7 +135,7 @@ public/
 - A status-keyed `styles` map controls border/icon classes. Dragging selects accepted styles; `isFilled` is derived from dragging or accepted status.
 - `PdfPreviewModal` is dynamically imported with `ssr: false`. It uses `Document` and `Page` from `react-pdf`; its PDF.js worker currently loads from an unpkg URL matching `pdfjs.version`.
 - `ModelModal` collects one Ollama model name. While indexing it shows a percentage bar driven by the `onProgress` callback, and it stays open if the request fails.
-- `ChatPanel` keeps its own `model` state, seeded from the URL and defaulting to the first installed model when the URL has none. The transport has no body; each `sendMessage({ text }, { body: { docId, model } })` carries the current model, so switching applies to the next question while the transcript is preserved. The model list is fetched client-side from `/api/ollama/models` and filtered to `completion`.
+- `ChatPanel` keeps its own `model` state, seeded from the URL and defaulting to the first installed model when the URL has none. Assistant messages render `tool-searchDocument` parts as "Searching: …" / "Searched: … · pages …" lines above the Markdown answer; the typing indicator stays until the first search or text arrives. The transport has no body; each `sendMessage({ text }, { body: { docId, model } })` carries the current model, so switching applies to the next question while the transcript is preserved. The model list is fetched client-side from `/api/ollama/models` and filtered to `completion`.
 - Stored documents: `page.tsx` asks `GET /api/documents` on mount and renders a "Continue chatting with it" notice for the first result. There is at most one document, because indexing calls `POST /api/documents` with `keepDocId` before the first insert.
 - `NewPdfLink` posts `{ docId }` with `keepalive: true` before navigating home; the chat page no longer deletes on `pagehide`, because browsers cannot distinguish a reload from a close and reloading must keep the document.
 - `ModelPicker` lists Ollama models with the `completion` capability, shows "Loading models…" until `/api/ollama/models` settles, and only then shows the destructive "No models found" alert.
@@ -164,7 +166,8 @@ public/
 - `GET /api/ollama/models` requests `http://localhost:11434/api/tags`, then calls `http://localhost:11434/api/show` per model, and returns `{ models: { name, capabilities }[] }`; it returns 502 if Ollama is unreachable.
 - `POST /api/embeddings` takes `{ docId, docName, chunks: [{ page, text }] }`, embeds with `bge-m3` and inserts the rows. It returns `{ inserted }`. Rejects with 400 on a non-array or empty `chunks`, a non-numeric `page`, a blank `text`, or more than 100 chunks. Returns 500 if vectors are not 1024 dims, and 500 on provider or insert failure.
 - `POST /api/search` takes `{ question, docId }` and returns `{ results: [{ text, page, similarity }] }`, highest similarity first, limit 5. `similarity` is `1 - cosineDistance`, so it is not a 0–1 confidence score.
-- `POST /api/chat` takes `{ messages, docId, model }`, retrieves 5 chunks for the last user message, and streams a UI message response. Returns 404 when the document has no chunks, 400 on bad input, 500 on failure.
+- `POST /api/chat` takes `{ messages, docId, model }` and streams a UI message response. `modelSupportsTools` (`lib/ollama.ts`, Ollama `/api/show`) picks the path: with tools, `streamText` gets `searchDocument` (docId bound by closure, never a tool input), `stopWhen: isStepCount(4)`, and `prepareStep` returns `activeTools: []` on the last step — Ollama ignores `toolChoice`, so this is how the last step is forced to answer. Without tools, it retrieves 5 chunks for the last user message as before and returns 404 when the document has no chunks. Both paths send earlier turns as text only and set `num_ctx` 8192: at Ollama's default 4096, old search results pushed the system prompt out and the model stopped searching. Returns 400 on bad input, 500 on failure.
+- The model occasionally answers a follow-up without searching (about 1 in 20 turns in `eval/RESULTS.md`); Ollama cannot force a tool call, so only the prompt guards against it.
 - `GET /api/documents` returns `{ documents: [{ docId, docName, passages, lastPage }] }` grouped from `chunks`.
 - `POST /api/documents` takes `{ docId }` (delete that document) or `{ keepDocId }` (delete every other one). Returns 400 unless exactly one valid UUID is supplied.
 - Ollama's `localhost` refers to the machine running the Next.js server. Accessing a user's local Ollama from a hosted deployment is an unresolved architecture decision.
@@ -189,10 +192,11 @@ Done:
 6. Retrieve top-k chunks — `lib/retrieval.ts`, `POST /api/search`.
 7. Grounded answers with page references — `POST /api/chat`, `streamText`.
 8. Chat UI — `/chat` with `useChat`, typing indicator, send/stop.
+9. Agentic retrieval — `searchDocument` tool, up to 3 searches, fallback for models without tools; see `eval/RESULTS.md`.
 
 In progress:
 
-9. Conversation history — write `conversations` rows and reload them on `/chat`.
+10. Conversation history — write `conversations` rows and reload them on `/chat`.
 
 Open decisions:
 
