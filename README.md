@@ -14,7 +14,7 @@ The same question asked about the Greek text of the Convention ("For how many ye
 
 ## Overview
 
-DocuChat extracts a document's text in the browser, splits it into overlapping chunks, embeds each chunk with `bge-m3` through [Ollama](https://ollama.com), and stores the vectors in Postgres with [pgvector](https://github.com/pgvector/pgvector). A question is embedded the same way, the five closest chunks are retrieved, and a local chat model answers from those excerpts only — citing pages as it goes.
+DocuChat extracts a document's text in the browser, splits it into overlapping chunks, embeds each chunk with `bge-m3` through [Ollama](https://ollama.com), and stores the vectors in Postgres with [pgvector](https://github.com/pgvector/pgvector). To answer, the chat model searches the document itself through a tool: it writes its own search queries (turning follow-ups like "and how long?" into complete questions), can search up to three times, and answers from what it found only — citing pages as it goes. Models without tool support fall back to a single search on the question.
 
 No cloud provider, no API keys, no data leaving the machine.
 
@@ -22,12 +22,13 @@ No cloud provider, no API keys, no data leaving the machine.
 
 ```
 indexing        PDF → text per page → 200-word chunks → bge-m3 → chunks table
-question        question → bge-m3 → 5 nearest chunks → prompt with pages → streamed answer
+question        chat model → searchDocument(query) → bge-m3 → 5 nearest chunks → (search again?) → streamed answer
 ```
 
 - Chunks never cross page boundaries, so every excerpt can be cited.
 - The question and the chunks must be embedded by the same model; `bge-m3` outputs 1024 dimensions.
 - Answers are instructed to stay inside the retrieved excerpts and to say so when the document does not contain the answer.
+- The chat shows each search as it happens ("Searched: *query* · pages 6, 7"). Before/after results: [`eval/RESULTS.md`](eval/RESULTS.md#agentic-retrieval-2026-12-04).
 
 ## Stack
 

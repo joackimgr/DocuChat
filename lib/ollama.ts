@@ -9,3 +9,19 @@ export const OLLAMA_HOST = (process.env.OLLAMA_BASE_URL ?? 'http://localhost:114
 export const OLLAMA_API = `${OLLAMA_HOST}/api`
 
 export const ollama = createOllama({ baseURL: OLLAMA_API })
+
+export async function modelSupportsTools(model: string): Promise<boolean> {
+    try {
+        const response = await fetch(`${OLLAMA_API}/show`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ model }),
+            signal: AbortSignal.timeout(5000),
+        })
+        if (!response.ok) return false
+        const details = (await response.json()) as { capabilities?: string[] }
+        return details.capabilities?.includes('tools') ?? false
+    } catch {
+        return false
+    }
+}

@@ -48,3 +48,37 @@ Settling this properly needs an answer-quality evaluation, not just retrieval.
 - **Answer-quality evaluation:** is the generated answer correct, and supported by the retrieved pages?
 - **Small-to-big retrieval:** match on small chunks, then give the model the surrounding page.
 - **More documents and question types,** including questions the document cannot answer.
+
+# Agentic retrieval (2026-12-04)
+
+The chat model now gets a `searchDocument` tool and decides what to search, up to 3 times per answer, instead of the app running one search on the user's exact words. Models without Ollama's `tools` capability keep the single search.
+
+## Method
+
+Seven chats over the ECHR PDFs (10 user turns): two plain questions, an English chat with two follow-ups, two comparisons, one question the document can't answer, and a Greek chat with one follow-up. Each chat ran once on the old route (`main`) and once on the new one, with `gemma4:e4b` on a CPU-only PC. Answers were checked by hand against the expected pages. Raw runs are not committed.
+
+## Results
+
+| Chat | Old | New |
+|---|---|---|
+| How many judges sit on the Court? | correct (p. 9) | correct (p. 9) |
+| Is there a right to education? | correct (p. 19) | correct (p. 19) |
+| Arrest: right to know why → compensation → how quickly before a judge | correct, 3/3 | correct, 3/3; the 3rd turn skipped the search once (see below) |
+| Right to life vs Protocol No. 13 | right to life cited as p. 3 (wrong, it's p. 5) | correct (p. 5, p. 29) |
+| Which protocol abolishes the death penalty in peacetime vs always? | correct (p. 22, p. 29) | correct |
+| What is the capital of France? | declined | declined |
+| Greek: how many years are judges elected for → can they be re-elected? | follow-up searched "can they be re-elected?" alone, mixed in p. 25 (re-electing the Court's President) | rewrote it with "judges", clean answer from p. 11 |
+| Average time per turn | 10.7 s | 10.1 s |
+
+## Findings
+
+- **Follow-ups are where it helps.** The old route searches the follow-up's exact words. "Μπορούν να επανεκλεγούν;" ("can they be re-elected?") has no subject, found the wrong article, and the answer mixed two rules. The new route rewrote it into a complete query and answered from the right page. English follow-ups worked on both: the old route got lucky because the arrest follow-ups still match Article 5.
+- **The model almost always searches once.** Comparisons were answered with one combined query ("right to life in the Convention vs Protocol No. 13 death penalty") rather than two searches. It worked here because one search returned both pages; a comparison of two distant topics may need two.
+- **It sometimes skips the search.** Once in 22 agentic turns the model answered a follow-up from the conversation without searching (1 s, a vaguer answer that still cited page 6). The 22 are the 10 turns above, three repeats of the arrest chat (9 turns, all searched) and one 3-turn development run. Ollama has no way to force a tool call, so the prompt is the only guard today.
+- **No speed cost in practice.** One search per turn adds about the same time the old route spent on its own search.
+- **Context size mattered.** With Ollama's default 4,096-token context, old search results pushed the system prompt out by the third turn and the model stopped searching. The route now sends earlier turns as text only and asks for an 8,192-token context.
+
+## Limits
+
+- 10 turns, one run each, judged by the person who built it. This shows where the behaviour differs; it does not measure answer quality.
+- Only `gemma4:e4b` was tested. The fallback for models without tools was checked by forcing that path in code, because no non-tool chat model was installed.

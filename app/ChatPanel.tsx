@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { useChat } from '@ai-sdk/react'
-import { DefaultChatTransport } from 'ai'
+import { DefaultChatTransport, isToolUIPart, type UIMessage } from 'ai'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Button } from '@/components/ui/button'
@@ -17,8 +17,27 @@ type ChatPanelProps = {
 function textOf(message: { parts: Array<{ type: string; text?: string }> }) {
     return message.parts
         .filter((part) => part.type === 'text')
-        .map((part) => part.text ?? '')
-        .join('')
+        .map((part) => (part.text ?? '').trim())
+        .filter((text) => text !== '')
+        .join('\n\n')
+}
+
+type SearchLine = { key: string; query: string; state: 'running' | 'stopped' | 'done' | 'failed'; pages: number[] }
+
+function searchesOf(message: UIMessage, active: boolean): SearchLine[] {
+    return message.parts.filter(isToolUIPart).map((part) => {
+        const input = part.input as { query?: string } | undefined
+        const query = input?.query ?? ''
+        if (part.state === 'output-error') {
+            return { key: part.toolCallId, query, state: 'failed', pages: [] }
+        }
+        if (part.state === 'output-available') {
+            const output = part.output as Array<{ page: number }>
+            const pages = [...new Set(output.map((chunk) => chunk.page))].sort((a, b) => a - b)
+            return { key: part.toolCallId, query, state: 'done', pages }
+        }
+        return { key: part.toolCallId, query, state: active ? 'running' : 'stopped', pages: [] }
+    })
 }
 
 export default function ChatPanel({ docId, modelConfig }: ChatPanelProps) {
@@ -50,7 +69,16 @@ export default function ChatPanel({ docId, modelConfig }: ChatPanelProps) {
     }, [])
 
     const isBusy = status === 'submitted' || status === 'streaming'
-    const isWaiting = status === 'submitted'
+    const lastMessage = messages[messages.length - 1]
+    const isActive = (message: UIMessage) => isBusy && message.id === lastMessage?.id
+    const lastSearches =
+        lastMessage?.role === 'assistant' ? searchesOf(lastMessage, isActive(lastMessage)) : []
+    const lastAwaitsText =
+        lastMessage?.role === 'assistant' &&
+        textOf(lastMessage) === '' &&
+        lastSearches.every((search) => search.state !== 'running')
+    const isWaiting = status === 'submitted' || (status === 'streaming' && lastAwaitsText)
+    const showWaitingLabel = !(status === 'streaming' && lastSearches.length > 0)
 
     useEffect(() => {
         bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -83,26 +111,52 @@ export default function ChatPanel({ docId, modelConfig }: ChatPanelProps) {
                                 )}
                             </div>
                         </div>
-                    ) : (
+                    ) : textOf(message) === '' && searchesOf(message, isActive(message)).length === 0 ? null : (
                         <div key={message.id} className="flex flex-col gap-1 self-start max-w-[70%]">
                             <span className="text-xs text-gray-500">DocuChat</span>
+                            {searchesOf(message, isActive(message)).map((search) => (
+                                <p key={search.key} className="text-xs text-gray-500">
+                                    {search.state === 'failed' ? (
+                                        'Search failed'
+                                    ) : (
+                                        <>
+                                            {search.state === 'running'
+                                                ? 'Searching: '
+                                                : search.state === 'stopped'
+                                                    ? 'Search stopped: '
+                                                    : 'Searched: '}
+                                            <em>{search.query}</em>
+                                            {search.state === 'done' && search.pages.length > 0 &&
+                                                ` · pages ${search.pages.join(', ')}`}
+                                        </>
+                                    )}
+                                </p>
+                            ))}
+                            {textOf(message) === '' && !isActive(message) &&
+                                searchesOf(message, false).every((search) => search.state === 'done') && (
+                                <p className="text-sm text-gray-500">No answer was produced. Try asking again.</p>
+                            )}
+                            {textOf(message) !== '' && (
                             <div className="break-words min-w-0 rounded-lg border border-gray-200 bg-white px-4 py-3 text-[0.95rem] leading-relaxed [&_p]:mb-2 [&_p:last-child]:mb-0 [&_ul]:mb-2 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:mb-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:mb-1 [&_strong]:font-semibold [&_h1]:mb-2 [&_h1]:text-base [&_h1]:font-semibold [&_h2]:mb-2 [&_h2]:text-base [&_h2]:font-semibold [&_h3]:mb-2 [&_h3]:font-semibold [&_code]:rounded [&_code]:bg-gray-100 [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-[0.85em] [&_a]:text-blue-700 [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:border-gray-300 [&_blockquote]:pl-3 [&_blockquote]:text-gray-600">
                                 <Markdown remarkPlugins={[remarkGfm]}>
                                     {textOf(message)}
                                 </Markdown>
                             </div>
+                            )}
                         </div>
                     )
                 ))}
 
                 {isWaiting && (
                     <div className="flex flex-col gap-1 self-start w-fit" role="status" aria-live="polite">
-                        <span className="text-xs text-gray-500">DocuChat</span>
+                        {showWaitingLabel && <span className="text-xs text-gray-500">DocuChat</span>}
                         <div className="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-4 py-3">
                             <span className="size-1.5 animate-bounce rounded-full bg-gray-400 [animation-delay:-0.3s] motion-reduce:animate-none" />
                             <span className="size-1.5 animate-bounce rounded-full bg-gray-400 [animation-delay:-0.15s] motion-reduce:animate-none" />
                             <span className="size-1.5 animate-bounce rounded-full bg-gray-400 motion-reduce:animate-none" />
-                            <span className="ml-2 text-sm text-gray-500">Reading the document…</span>
+                            <span className="ml-2 text-sm text-gray-500">
+                                {showWaitingLabel ? 'Reading the document…' : 'Writing the answer…'}
+                            </span>
                         </div>
                     </div>
                 )}
