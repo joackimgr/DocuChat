@@ -86,7 +86,11 @@ export async function POST(request: Request) {
                 messages: await convertToModelMessages(textOnly(messages)),
                 providerOptions: OLLAMA_OPTIONS,
                 tools: { searchDocument: createSearchTool(docId) },
-                stopWhen: isStepCount(MAX_STEPS),
+                stopWhen: [
+                    isStepCount(MAX_STEPS),
+                    ({ steps }) =>
+                        steps[steps.length - 1]?.content.some((part) => part.type === 'tool-error') ?? false,
+                ],
                 prepareStep: ({ stepNumber }) =>
                     stepNumber === MAX_STEPS - 1 ? { activeTools: [] } : undefined,
             })
