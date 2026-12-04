@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { useChat } from '@ai-sdk/react'
-import { DefaultChatTransport } from 'ai'
+import { DefaultChatTransport, isToolUIPart, type UIMessage } from 'ai'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Button } from '@/components/ui/button'
@@ -19,6 +19,24 @@ function textOf(message: { parts: Array<{ type: string; text?: string }> }) {
         .filter((part) => part.type === 'text')
         .map((part) => part.text ?? '')
         .join('')
+}
+
+type SearchLine = { key: string; query: string; state: 'running' | 'done' | 'failed'; pages: number[] }
+
+function searchesOf(message: UIMessage): SearchLine[] {
+    return message.parts.filter(isToolUIPart).map((part) => {
+        const input = part.input as { query?: string } | undefined
+        const query = input?.query ?? ''
+        if (part.state === 'output-error') {
+            return { key: part.toolCallId, query, state: 'failed', pages: [] }
+        }
+        if (part.state === 'output-available') {
+            const output = part.output as Array<{ page: number }>
+            const pages = [...new Set(output.map((chunk) => chunk.page))].sort((a, b) => a - b)
+            return { key: part.toolCallId, query, state: 'done', pages }
+        }
+        return { key: part.toolCallId, query, state: 'running', pages: [] }
+    })
 }
 
 export default function ChatPanel({ docId, modelConfig }: ChatPanelProps) {
@@ -50,7 +68,12 @@ export default function ChatPanel({ docId, modelConfig }: ChatPanelProps) {
     }, [])
 
     const isBusy = status === 'submitted' || status === 'streaming'
-    const isWaiting = status === 'submitted'
+    const lastMessage = messages[messages.length - 1]
+    const lastIsEmptyAnswer =
+        lastMessage?.role === 'assistant' &&
+        textOf(lastMessage) === '' &&
+        searchesOf(lastMessage).length === 0
+    const isWaiting = status === 'submitted' || (status === 'streaming' && lastIsEmptyAnswer)
 
     useEffect(() => {
         bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -83,14 +106,30 @@ export default function ChatPanel({ docId, modelConfig }: ChatPanelProps) {
                                 )}
                             </div>
                         </div>
-                    ) : (
+                    ) : textOf(message) === '' && searchesOf(message).length === 0 ? null : (
                         <div key={message.id} className="flex flex-col gap-1 self-start max-w-[70%]">
                             <span className="text-xs text-gray-500">DocuChat</span>
+                            {searchesOf(message).map((search) => (
+                                <p key={search.key} className="text-xs text-gray-500">
+                                    {search.state === 'failed' ? (
+                                        'Search failed'
+                                    ) : (
+                                        <>
+                                            {search.state === 'running' ? 'Searching: ' : 'Searched: '}
+                                            <em>{search.query}</em>
+                                            {search.state === 'done' && search.pages.length > 0 &&
+                                                ` · pages ${search.pages.join(', ')}`}
+                                        </>
+                                    )}
+                                </p>
+                            ))}
+                            {textOf(message) !== '' && (
                             <div className="break-words min-w-0 rounded-lg border border-gray-200 bg-white px-4 py-3 text-[0.95rem] leading-relaxed [&_p]:mb-2 [&_p:last-child]:mb-0 [&_ul]:mb-2 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:mb-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:mb-1 [&_strong]:font-semibold [&_h1]:mb-2 [&_h1]:text-base [&_h1]:font-semibold [&_h2]:mb-2 [&_h2]:text-base [&_h2]:font-semibold [&_h3]:mb-2 [&_h3]:font-semibold [&_code]:rounded [&_code]:bg-gray-100 [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-[0.85em] [&_a]:text-blue-700 [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:border-gray-300 [&_blockquote]:pl-3 [&_blockquote]:text-gray-600">
                                 <Markdown remarkPlugins={[remarkGfm]}>
                                     {textOf(message)}
                                 </Markdown>
                             </div>
+                            )}
                         </div>
                     )
                 ))}
